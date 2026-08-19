@@ -1,0 +1,98 @@
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h> // Replaced OLED libraries with LCD library
+#include <DHT.h>
+
+// LCD Settings: 16 columns, 2 rows at standard I2C address 0x27
+// Note: If your screen remains blank, change 0x27 to 0x3F
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+
+// DHT11 Configuration
+#define DHTPIN 4
+#define DHTTYPE DHT11
+DHT dht(DHTPIN, DHTTYPE);
+
+// L298N Pins
+#define IN1 26
+#define IN2 27
+#define ENA 25
+
+// PWM Settings
+const int freq = 5000;
+const int resolution = 8;
+
+// --- SET YOUR THRESHOLD HERE ---
+const float tempThreshold = 33.0; 
+
+void setup() {
+  Serial.begin(115200);
+
+  dht.begin();
+
+  pinMode(IN1, OUTPUT);
+  pinMode(IN2, OUTPUT);
+
+  // ESP32 PWM Setup (Core v3.x syntax)
+  ledcAttach(ENA, freq, resolution);
+
+  // LCD Initialization
+  lcd.init();
+  lcd.backlight();
+  lcd.clear();
+}
+
+void loop() {
+  float temp = dht.readTemperature();
+  String fanStatus;
+
+  // Check if reading failed
+  if (isnan(temp)) {
+    Serial.println("Temperature: [Sensor Error] | Fan: UNKNOWN");
+    
+    // Display error on LCD
+    lcd.setCursor(0, 0);
+    lcd.print("Temp: Error     "); // Spaces overwrite old numbers
+    lcd.setCursor(0, 1);
+    lcd.print("Fan: --         ");
+  } 
+  else {
+    // THRESHOLD LOGIC: Turn ON if above threshold, otherwise OFF
+    if (temp > tempThreshold) {
+      // Fan ON (Full Speed)
+      digitalWrite(IN1, HIGH);
+      digitalWrite(IN2, LOW);
+      ledcWrite(ENA, 255);
+      fanStatus = "ON ";  // Extra space clears old "OFF" letters
+    }
+    else {
+      // Fan OFF
+      digitalWrite(IN1, LOW);
+      digitalWrite(IN2, LOW);
+      ledcWrite(ENA, 0);
+      fanStatus = "OFF";
+    }
+
+    // Continuous Serial Monitor output
+    Serial.print("Temperature: ");
+    Serial.print(temp);
+    Serial.print(" C | Threshold: ");
+    Serial.print(tempThreshold);
+    Serial.print(" C | Fan: ");
+    Serial.println(fanStatus);
+
+    // Continuous LCD Display updates
+    // Row 0: Print Current Temperature
+    lcd.setCursor(0, 0);
+    lcd.print("Temp: ");
+    lcd.print(temp, 1); // Prints temp with 1 decimal point (e.g., 33.4)
+    lcd.print("C  ");   // Extra spaces prevent text trailing bugs
+
+    // Row 1: Print Fan Status
+    lcd.setCursor(0, 1);
+    lcd.print("Fan: ");
+    lcd.print(fanStatus);
+    lcd.print("       "); // Blanks out the rest of the bottom row
+  }
+
+  // Check temperature every 2 seconds
+  delay(2000);
+}
